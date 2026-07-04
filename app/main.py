@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, HttpUrl
 from dotenv import load_dotenv
 from app.services.text_processor import clean_markdown, evaluate_scrape_signal
+from app.models.company_profile import CompanyProfile, EnrichmentStatus
 
 load_dotenv()
 
@@ -59,9 +60,10 @@ async def scrape_with_jina(url: str) -> str | None:
     return None
 
 
-async def process_url(url: str):
+async def process_url(url: str) -> CompanyProfile:
     print(f"[LEAP] Processing: {url}")
 
+    # ── Scrape ──────────────────────────────────────────────────────
     raw_text = await scrape_with_firecrawl(url)
 
     if not raw_text:
@@ -70,28 +72,39 @@ async def process_url(url: str):
 
     if not raw_text:
         print(f"[LEAP] Both scrapers failed for: {url}")
-        return
+        return CompanyProfile(
+            website_url=url,
+            enrichment_status=EnrichmentStatus.FAILED,
+            extraction_confidence=0.0,
+            extraction_notes="Both Firecrawl and Jina failed to return content."
+        )
 
     print(f"[LEAP] Scraped {len(raw_text)} characters from {url}")
 
-    try:
-        signal = evaluate_scrape_signal(raw_text)
-        if not signal["proceed"]:
-            print(f"[LEAP] Low signal scrape for {url} — skipping LLM call")
-            return
-
-        cleaned = clean_markdown(raw_text)
-        print(f"[LEAP] Cleaned to {len(cleaned)} characters")
-    except Exception as e:
-        print(f"[LEAP] Processing error: {e}")
-
+    # ── Token guardrail ─────────────────────────────────────────────
     signal = evaluate_scrape_signal(raw_text)
-    if not signal["proceed"]:
-        print(f"[LEAP] Low signal scrape for {url} — skipping LLM call")
-        return
 
+    if not signal["proceed"]:
+        print(f"[LEAP] Low signal scrape for {url} — {signal['character_count']} chars, skipping LLM")
+        return CompanyProfile(
+            website_url=url,
+            enrichment_status=EnrichmentStatus.LOW_SIGNAL_SCRAPE,
+            extraction_confidence=0.0,
+            extraction_notes=f"Page returned only {signal['character_count']} characters — below 800 character threshold. Flagged for manual review."
+        )
+
+    # ── Clean ───────────────────────────────────────────────────────
     cleaned = clean_markdown(raw_text)
-    print(f"[LEAP] Cleaned to {len(cleaned)} characters")
+    print(f"[LEAP] Cleaned to {len(cleaned)} characters — ready for LLM extraction")
+
+    # ── LLM extraction placeholder ──────────────────────────────────
+    # 1.3.4 — prompt engineering and structured extraction goes here
+    return CompanyProfile(
+        website_url=url,
+        enrichment_status=EnrichmentStatus.OK,
+        extraction_confidence=0.0,
+        extraction_notes="Cleaned text ready. LLM extraction not yet implemented."
+    )
 
 
 @app.get("/healthz")

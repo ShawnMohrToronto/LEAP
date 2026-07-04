@@ -4,6 +4,7 @@ from fastapi import FastAPI, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, HttpUrl
 from dotenv import load_dotenv
+from app.services.text_processor import clean_markdown, evaluate_scrape_signal
 
 load_dotenv()
 
@@ -72,6 +73,25 @@ async def process_url(url: str):
         return
 
     print(f"[LEAP] Scraped {len(raw_text)} characters from {url}")
+
+    try:
+        signal = evaluate_scrape_signal(raw_text)
+        if not signal["proceed"]:
+            print(f"[LEAP] Low signal scrape for {url} — skipping LLM call")
+            return
+
+        cleaned = clean_markdown(raw_text)
+        print(f"[LEAP] Cleaned to {len(cleaned)} characters")
+    except Exception as e:
+        print(f"[LEAP] Processing error: {e}")
+
+    signal = evaluate_scrape_signal(raw_text)
+    if not signal["proceed"]:
+        print(f"[LEAP] Low signal scrape for {url} — skipping LLM call")
+        return
+
+    cleaned = clean_markdown(raw_text)
+    print(f"[LEAP] Cleaned to {len(cleaned)} characters")
 
 
 @app.get("/healthz")
